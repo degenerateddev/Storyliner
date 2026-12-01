@@ -6,9 +6,15 @@
 		changeFieldType,
 		cleanKey,
 		cleanOptions,
+		descendantKeys,
+		expandChildren,
 		FIELD_KINDS,
 		FIELD_TYPES,
-		fieldValue
+		fieldDepths,
+		fieldValue,
+		removeField,
+		renameChildren,
+		setDropdownValue
 	} from '$lib/story/model';
 	import { getEditor } from '$lib/story/store.svelte.js';
 	import { commitId, idKeydown } from './id-input';
@@ -28,6 +34,8 @@
 	const editor = getEditor();
 	const presets = $derived(editor.presets(kind));
 	const TYPE_LABELS = { text: 'Abc', number: '123', boolean: 'Yes/No', dropdown: 'List' };
+	/** Keys brought in by a dropdown option are indented below it. */
+	const depths = $derived(fieldDepths(fields));
 
 	/** Key whose dropdown options are being edited. @type {string | null} */
 	let editingOptions = $state(null);
@@ -61,7 +69,20 @@
 		const next = cleanKey(value, FIELD_KINDS[kind].reserved);
 		if (next === key) return true;
 		if (!next || fields.some((field) => field.key === next)) return false;
-		update(key, (field) => ({ ...field, key: next }));
+		// Also rename it where a dropdown option brings it, so it stays that option's key.
+		onchange(
+			fields.map((field) => {
+				if (field.key === key) return { ...field, key: next };
+				if (!field.children) return field;
+				const children = Object.fromEntries(
+					Object.entries(field.children).map(([option, list]) => [
+						option,
+						list.map((child) => (child.key === key ? { ...child, key: next } : child))
+					])
+				);
+				return { ...field, children };
+			})
+		);
 		if (editingOptions === key) editingOptions = next;
 		return true;
 	}
@@ -69,13 +90,30 @@
 	/** @param {string} key @param {import('$lib/story/model').FieldValue} value */
 	const setValue = (key, value) => update(key, (field) => ({ ...field, value }));
 
+	/**
+	 * Replace a field; the keys its old option brought are removed and those of its (new) option
+	 * added.
+	 * @param {string} key
+	 * @param {import('$lib/story/model').Field} changed
+	 */
+	function replaceField(key, changed) {
+		const removed = descendantKeys(fields, key);
+		onchange(
+			expandChildren(
+				fields
+					.filter((field) => !removed.has(field.key))
+					.map((field) => (field.key === key ? changed : field))
+			)
+		);
+	}
+
 	/** @param {import('$lib/story/model').Field} field @param {string} type */
 	function setType(field, type) {
 		const changed = changeFieldType(
 			field,
 			/** @type {import('$lib/story/model').FieldType} */ (type)
 		);
-		update(field.key, () => changed);
+		replaceField(field.key, changed);
 		if (changed.type === 'dropdown') {
 			editingOptions = field.key;
 			select(`[data-options="${CSS.escape(field.key)}"]`);
@@ -85,11 +123,14 @@
 	/** @param {import('$lib/story/model').Field} field @param {string} text - comma separated */
 	function setOptions(field, text) {
 		const options = cleanOptions(text);
-		update(field.key, () => ({
-			...field,
+		const { children: _old, ...rest } = field;
+		const children = renameChildren(field, options);
+		replaceField(field.key, {
+			...rest,
 			options,
-			value: fieldValue('dropdown', field.value, options)
-		}));
+			value: fieldValue('dropdown', field.value, options),
+			...(children ? { children } : {})
+		});
 	}
 
 	/**
@@ -104,7 +145,7 @@
 	}
 
 	/** @param {string} key */
-	const removeKey = (key) => onchange(fields.filter((field) => field.key !== key));
+	const removeKey = (key) => onchange(removeField(fields, key));
 
 	/** @param {Event & { currentTarget: HTMLSelectElement }} event */
 	function applySelected(event) {
@@ -123,7 +164,13 @@
 >
 	{#each fields as field (field.key)}
 		{@const { key, type, value } = field}
-		<div class="flex items-center gap-1">
+		{@const depth = depths.get(key) ?? 0}
+		<div class="flex items-center gap-1" style:padding-left="{depth * 10}px">
+			{#if depth}
+				<span class="shrink-0 text-[10px] text-stone-300" title="Belongs to the option above"
+					>↳</span
+				>
+			{/if}
 			<input
 				data-key={key}
 				value={key}
@@ -158,7 +205,7 @@
 			{:else if type === 'dropdown'}
 				<select
 					{value}
-					onchange={(event) => setValue(key, event.currentTarget.value)}
+					onchange={(event) => onchange(setDropdownValue(fields, key, event.currentTarget.value))}
 					aria-label="Value of {key}"
 					class="{control} cursor-pointer !bg-none"
 				>

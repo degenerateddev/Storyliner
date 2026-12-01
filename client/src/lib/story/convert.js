@@ -96,13 +96,23 @@ export function storyToFlow(graph, reserved = []) {
 					character: text.data.character,
 					content: text.data.content,
 					media: [...media],
-					fields: toFields(line.values, text.meta.options, text.meta.translatable),
+					fields: toFields(
+						line.values,
+						text.meta.options,
+						text.meta.translatable,
+						text.meta.children
+					),
 					choices: choices.map((choice) => {
 						const { values, rest } = splitFields(choice, CHOICE_KEYS);
 						return {
 							id: choice.id,
 							text: choice.text,
-							fields: toFields(values, choice.meta?.options, choice.meta?.translatable),
+							fields: toFields(
+								values,
+								choice.meta?.options,
+								choice.meta?.translatable,
+								choice.meta?.children
+							),
 							raw: rest
 						};
 					}),
@@ -188,7 +198,8 @@ export function flowToStory(nodes, edges, characters, info = {}) {
 					position: formatPair(node.position.x, node.position.y)
 				},
 				line.options,
-				line.translatable
+				line.translatable,
+				line.children
 			),
 			data: {
 				...raw.data,
@@ -200,7 +211,7 @@ export function flowToStory(nodes, edges, characters, info = {}) {
 				choices: (node.data.choices ?? []).map((/** @type {any} */ choice) => {
 					const { meta: oldMeta, ...rest } = choice.raw ?? {};
 					const own = fromFields(choice.fields ?? []);
-					const meta = withOptions(oldMeta, own.options, own.translatable);
+					const meta = withOptions(oldMeta, own.options, own.translatable, own.children);
 					return {
 						...rest,
 						...own.values,

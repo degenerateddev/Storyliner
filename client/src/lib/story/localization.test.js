@@ -158,4 +158,40 @@ describe('localizations', () => {
 		expect(fields.get(fieldKey('L1', 'C1', 'hint'))).toBe('Tipp');
 		expect(fields.has(fieldKey('L1', undefined, 'taskId'))).toBe(false);
 	});
+
+	it('copies option keys as structure and keeps translated option key values', () => {
+		const children = {
+			minigame: {
+				Decipher: [{ key: 'decipherText', type: 'text', value: '', translatable: true }]
+			}
+		};
+		/** @param {string} content @param {string} decipherText @param {string} minigame */
+		const version = (content, decipherText, minigame) =>
+			normalizeStory({
+				sections: sections([
+					{
+						meta: {
+							id: 'L1',
+							type: 'text',
+							parentId: 'S1',
+							position: '0,0',
+							options: { minigame: ['Decipher', 'XRay'] },
+							translatable: ['decipherText'],
+							children
+						},
+						data: { character: null, content, next: [], minigame, decipherText, choices: [] }
+					}
+				])
+			}).graphs[0].sections;
+		const source = version('Hallo', 'Geheim', 'Decipher');
+		const target = version('Hello', 'Secret', 'XRay');
+
+		const [l1] = syncSections(source, target).sections[0].texts;
+		expect(l1.data).toMatchObject({
+			content: 'Hello',
+			minigame: 'Decipher',
+			decipherText: 'Secret'
+		});
+		expect(l1.meta.children).toEqual(children);
+	});
 });

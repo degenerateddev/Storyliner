@@ -5,8 +5,15 @@ import {
 	changeFieldType,
 	cleanKey,
 	cleanOptions,
+	descendantKeys,
+	fieldDepths,
+	fromFields,
 	LINE_KEYS,
 	normalizePresets,
+	removeField,
+	renameChildren,
+	setDropdownValue,
+	toFields,
 	normalizeStory,
 	splitFields,
 	CHOICE_KEYS
@@ -366,5 +373,151 @@ describe('attached media', () => {
 		expect(flowToStory(nodes, edges, []).sections[0].texts[0].data.media).toEqual([portrait, door]);
 		nodes[1].data.media = [];
 		expect(flowToStory(nodes, edges, []).sections[0].texts[0].data).not.toHaveProperty('media');
+	});
+});
+
+describe('option keys (children of dropdown options)', () => {
+	const [preset] = normalizePresets(
+		[
+			{
+				fields: [
+					{ key: 'mood', type: 'dropdown', value: 'None', options: ['None', 'Happy'] },
+					{
+						key: 'type',
+						type: 'dropdown',
+						value: 'text',
+						options: ['text', 'worldTrigger', 'cutscene', 'gone'],
+						children: {
+							worldTrigger: [
+								{
+									key: 'minigame',
+									type: 'dropdown',
+									value: 'Potion',
+									options: ['Potion', 'Sort'],
+									children: {
+										Potion: [
+											{
+												key: 'potionType',
+												type: 'dropdown',
+												value: 'Random',
+												options: ['Random', 'Heiltrank']
+											}
+										],
+										Unknown: [{ key: 'dropped' }]
+									}
+								},
+								{ key: 'objective', type: 'text', value: '', translatable: true },
+								{ key: 'objective', type: 'number' },
+								{ key: 'content' }
+							],
+							cutscene: [{ key: 'fadeDuration', type: 'number', value: '0.5' }],
+							gone: []
+						}
+					}
+				]
+			}
+		],
+		LINE_KEYS
+	);
+
+	it('are normalized recursively; children of unknown options and empty lists are dropped', () => {
+		const type = preset.fields[1];
+		expect(Object.keys(type.children ?? {})).toEqual(['worldTrigger', 'cutscene']);
+		expect(type.children?.worldTrigger.map((f) => f.key)).toEqual(['minigame', 'objective']);
+		expect(Object.keys(type.children?.worldTrigger[0].children ?? {})).toEqual(['Potion']);
+		expect(type.children?.cutscene).toEqual([{ key: 'fadeDuration', type: 'number', value: 0.5 }]);
+		// Changing the type away from dropdown drops them.
+		expect(changeFieldType(type, 'text')).toEqual({ key: 'type', type: 'text', value: 'text' });
+	});
+
+	it('only the selected option brings its keys, recursively', () => {
+		const fields = applyPreset([], preset);
+		expect(fields.map((f) => f.key)).toEqual(['mood', 'type']);
+
+		const trigger = setDropdownValue(fields, 'type', 'worldTrigger');
+		expect(trigger.map((f) => f.key)).toEqual([
+			'mood',
+			'type',
+			'minigame',
+			'potionType',
+			'objective'
+		]);
+		expect(trigger.find((f) => f.key === 'objective')?.translatable).toBe(true);
+		expect(Object.fromEntries(fieldDepths(trigger))).toEqual({
+			mood: 0,
+			type: 0,
+			minigame: 1,
+			potionType: 2,
+			objective: 1
+		});
+		expect([...descendantKeys(trigger, 'type')].sort()).toEqual([
+			'minigame',
+			'objective',
+			'potionType'
+		]);
+
+		const sort = setDropdownValue(trigger, 'minigame', 'Sort');
+		expect(sort.map((f) => f.key)).toEqual(['mood', 'type', 'minigame', 'objective']);
+
+		const cutscene = setDropdownValue(sort, 'type', 'cutscene');
+		expect(cutscene.map((f) => f.key)).toEqual(['mood', 'type', 'fadeDuration']);
+		expect(removeField(trigger, 'minigame').map((f) => f.key)).toEqual([
+			'mood',
+			'type',
+			'objective'
+		]);
+	});
+
+	it('re-applying a preset keeps the values of the selected option keys', () => {
+		const fields = setDropdownValue(applyPreset([], preset), 'type', 'worldTrigger').map((f) =>
+			f.key === 'potionType' ? { ...f, value: 'Heiltrank' } : f
+		);
+		const again = applyPreset(fields, preset);
+		expect(again.map((f) => f.key)).toEqual([
+			'mood',
+			'type',
+			'minigame',
+			'potionType',
+			'objective'
+		]);
+		expect(again.find((f) => f.key === 'potionType')?.value).toBe('Heiltrank');
+	});
+
+	it('are stored in meta.children and survive the canvas round trip', () => {
+		const fields = setDropdownValue(applyPreset([], preset), 'type', 'worldTrigger');
+		const { values, options, translatable, children } = fromFields(fields);
+		expect(values).toEqual({
+			mood: 'None',
+			type: 'worldTrigger',
+			minigame: 'Potion',
+			potionType: 'Random',
+			objective: ''
+		});
+		expect(Object.keys(children ?? {})).toEqual(['type', 'minigame']);
+		expect(toFields(values, options, translatable, children)).toEqual(fields);
+
+		const original = story([text('L1', [], [], values)]);
+		original.graphs[0].sections[0].texts[0].meta = {
+			...original.graphs[0].sections[0].texts[0].meta,
+			options,
+			translatable,
+			children
+		};
+		const { nodes, edges } = storyToFlow(graphOf(original));
+		expect(nodes[1].data.fields).toEqual(fields);
+		const saved = flowToStory(nodes, edges, []).sections[0].texts[0];
+		expect(saved.meta.children).toEqual(children);
+		expect(saved.meta.translatable).toEqual(['objective']);
+		expect(
+			setDropdownValue(nodes[1].data.fields, 'type', 'text').map((/** @type {any} */ f) => f.key)
+		).toEqual(['mood', 'type']);
+	});
+
+	it('follow renamed options when the number of options stays the same', () => {
+		const type = preset.fields[1];
+		const renamed = renameChildren(type, ['text', 'worldTrigger', 'scene', 'gone']);
+		expect(Object.keys(renamed ?? {})).toEqual(['worldTrigger', 'scene']);
+		const removed = renameChildren(type, ['text', 'worldTrigger']);
+		expect(Object.keys(removed ?? {})).toEqual(['worldTrigger']);
 	});
 });
