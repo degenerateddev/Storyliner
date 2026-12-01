@@ -493,7 +493,8 @@ describe('option keys (children of dropdown options)', () => {
 			potionType: 'Random',
 			objective: ''
 		});
-		expect(Object.keys(children ?? {})).toEqual(['type', 'minigame']);
+		// Only the top dropdown stores the tree; minigame finds its option keys inside it.
+		expect(Object.keys(children ?? {})).toEqual(['type']);
 		expect(toFields(values, options, translatable, children)).toEqual(fields);
 
 		const original = story([text('L1', [], [], values)]);
@@ -519,5 +520,102 @@ describe('option keys (children of dropdown options)', () => {
 		expect(Object.keys(renamed ?? {})).toEqual(['worldTrigger', 'scene']);
 		const removed = renameChildren(type, ['text', 'worldTrigger']);
 		expect(Object.keys(removed ?? {})).toEqual(['worldTrigger']);
+	});
+});
+
+describe('switching options', () => {
+	/** @param {number} n */
+	const items = (n) =>
+		Array.from({ length: n }, (_, i) => [
+			{
+				key: `item${i + 1}Type`,
+				type: 'dropdown',
+				value: 'Letter',
+				options: ['Letter', 'Package']
+			},
+			{
+				key: `item${i + 1}Location`,
+				type: 'dropdown',
+				value: 'Augsburg',
+				options: ['Augsburg', 'Muenchen']
+			}
+		]).flat();
+	const [preset] = normalizePresets(
+		[
+			{
+				fields: [
+					{
+						key: 'type',
+						type: 'dropdown',
+						value: 'worldTrigger',
+						options: ['uiMinigame', 'worldTrigger'],
+						children: {
+							uiMinigame: [
+								{
+									key: 'minigame',
+									type: 'dropdown',
+									value: 'Decipher',
+									options: ['Decipher', 'XRay']
+								}
+							],
+							worldTrigger: [
+								{
+									key: 'minigame',
+									type: 'dropdown',
+									value: 'Sort',
+									options: ['Potion', 'Sort'],
+									children: {
+										Sort: [
+											{
+												key: 'itemCount',
+												type: 'dropdown',
+												value: '1',
+												options: ['1', '2', '3'],
+												children: { 1: items(1), 2: items(2), 3: items(3) }
+											}
+										]
+									}
+								}
+							]
+						}
+					}
+				]
+			}
+		],
+		LINE_KEYS
+	);
+
+	it('keeps the values of keys the new option brings too', () => {
+		let fields = applyPreset([], preset);
+		expect(fields.map((f) => f.key)).toEqual([
+			'type',
+			'minigame',
+			'itemCount',
+			'item1Type',
+			'item1Location'
+		]);
+		fields = setDropdownValue(fields, 'itemCount', '2');
+		fields = fields.map((f) => (f.key === 'item1Location' ? { ...f, value: 'Muenchen' } : f));
+		fields = setDropdownValue(fields, 'itemCount', '3');
+		expect(fields.find((f) => f.key === 'item1Location')?.value).toBe('Muenchen');
+		expect(fields.map((f) => f.key)).toContain('item3Type');
+
+		fields = setDropdownValue(fields, 'itemCount', '1');
+		expect(fields.map((f) => f.key)).toEqual([
+			'type',
+			'minigame',
+			'itemCount',
+			'item1Type',
+			'item1Location'
+		]);
+		expect(fields.find((f) => f.key === 'item1Location')?.value).toBe('Muenchen');
+	});
+
+	it('a key brought by another option gets that option’s definition', () => {
+		const fields = setDropdownValue(applyPreset([], preset), 'type', 'uiMinigame');
+		expect(fields).toEqual([
+			expect.objectContaining({ key: 'type', value: 'uiMinigame' }),
+			{ key: 'minigame', type: 'dropdown', value: 'Decipher', options: ['Decipher', 'XRay'] }
+		]);
 	});
 });

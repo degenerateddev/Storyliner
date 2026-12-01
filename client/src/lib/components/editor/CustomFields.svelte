@@ -102,7 +102,8 @@
 			expandChildren(
 				fields
 					.filter((field) => !removed.has(field.key))
-					.map((field) => (field.key === key ? changed : field))
+					.map((field) => (field.key === key ? changed : field)),
+				fields
 			)
 		);
 	}

@@ -279,7 +279,7 @@ export function translatableKeys(meta) {
  */
 export function toFields(values, options, translatable, children) {
 	const translated = new Set(Array.isArray(translatable) ? translatable : []);
-	return Object.entries(values).map(([key, value]) => {
+	const fields = Object.entries(values).map(([key, value]) => {
 		if (typeof value !== 'string' || !isObject(options) || !(key in options)) {
 			const type = fieldType(value);
 			return type === 'text' && translated.has(key)
@@ -294,11 +294,38 @@ export function toFields(values, options, translatable, children) {
 		const own = isObject(children) ? /** @type {any} */ (children)[key] : undefined;
 		return withChildren(field, normalizeChildren(own, list, []));
 	});
+	return withNestedChildren(fields);
+}
+
+/**
+ * Fields whose dropdowns that an option brought get their option keys from that option's definition
+ * (`meta.children` only stores them for the dropdowns at the top).
+ * @param {Field[]} fields
+ * @returns {Field[]}
+ */
+function withNestedChildren(fields) {
+	const result = [...fields];
+	let changed = true;
+	while (changed) {
+		changed = false;
+		for (const parent of result)
+			for (const definition of optionChildren(parent)) {
+				const index = result.findIndex((field) => field.key === definition.key);
+				const field = result[index];
+				if (!field || field.type !== 'dropdown' || field.children || !definition.children) continue;
+				const next = withChildren(field, definition.children);
+				if (!next.children) continue;
+				result[index] = next;
+				changed = true;
+			}
+	}
+	return result;
 }
 
 /**
  * Editor fields -> custom key values, plus the options of dropdowns (for `meta.options`) and the
- * translatable text keys (for `meta.translatable`).
+ * translatable text keys (for `meta.translatable`) and the option keys of the top dropdowns (for
+ * `meta.children`).
  * @param {Field[]} fields
  */
 export function fromFields(fields) {
@@ -310,11 +337,18 @@ export function fromFields(fields) {
 	let translatable;
 	/** @type {Record<string, FieldChildren> | undefined} */
 	let children;
+	// Dropdowns an option brought get their option keys from the parent's definition again.
+	const nested = parentsOf(fields);
 	for (const field of fields) {
 		values[field.key] = field.value;
 		if (field.type === 'dropdown') (options ??= {})[field.key] = [...(field.options ?? [])];
 		if (field.type === 'text' && field.translatable) (translatable ??= []).push(field.key);
-		if (field.type === 'dropdown' && field.children && Object.keys(field.children).length)
+		if (
+			field.type === 'dropdown' &&
+			field.children &&
+			Object.keys(field.children).length &&
+			!nested.has(field.key)
+		)
 			// JSON round-trip: fields may be Svelte $state proxies
 			(children ??= {})[field.key] = JSON.parse(JSON.stringify(field.children));
 	}
@@ -442,8 +476,10 @@ export function applyPreset(fields, preset) {
 }
 
 /**
- * A copy of a preset key with the current value of the same key, when there is one of the same
- * type. Dropdowns always get the preset's children (the keys their options bring).
+ * A copy of a key definition (from a preset or a dropdown option) with the current value of the same
+ * key, when there is one of the same type that the definition allows. Everything else (options,
+ * children, translatable) comes from the definition, so e.g. `minigame` gets the options of the
+ * line type that brings it.
  * @param {Field} field
  * @param {Field[]} current
  * @returns {Field}
@@ -452,9 +488,11 @@ function keepValue(field, current) {
 	const existing = current.find((item) => item.key === field.key);
 	// JSON round-trip instead of structuredClone: fields may be Svelte $state proxies
 	/** @type {Field} */
-	const copy = JSON.parse(JSON.stringify(existing?.type === field.type ? existing : field));
-	if (copy.type !== 'dropdown') return copy;
-	return withChildren(copy, field.children && JSON.parse(JSON.stringify(field.children)));
+	const copy = JSON.parse(JSON.stringify(field));
+	if (!existing || existing.type !== field.type) return copy;
+	if (field.type === 'dropdown' && !(field.options ?? []).includes(String(existing.value)))
+		return copy;
+	return { ...copy, value: existing.value };
 }
 
 /** @param {Field} field @returns {Field[]} */
@@ -548,7 +586,7 @@ export function fieldDepths(fields) {
 
 /**
  * Fields with a dropdown set to another value: the keys its old option brought are removed and
- * those of the new option are added after it.
+ * those of the new option are added after it. Keys both options bring keep their values.
  * @param {Field[]} fields
  * @param {string} key
  * @param {FieldValue} value
@@ -559,7 +597,9 @@ export function setDropdownValue(fields, key, value) {
 	return expandChildren(
 		fields
 			.filter((field) => !removed.has(field.key))
-			.map((field) => (field.key === key ? { ...field, value } : field))
+			.map((field) => (field.key === key ? { ...field, value } : field)),
+		// A key the new option brings too (e.g. item1Type for 3 and 4 items) keeps its value.
+		fields
 	);
 }
 
