@@ -46,6 +46,10 @@ ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,12
 # Stories are sent as one JSON document.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
+# Images and sounds attached to lines (one folder per project).
+MEDIA_ROOT = DATA_DIR / "media"
+MEDIA_MAX_SIZE = int(os.environ.get("MEDIA_MAX_SIZE", 50 * 1024 * 1024))
+
 
 # Application definition
 

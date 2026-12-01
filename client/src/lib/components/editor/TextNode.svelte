@@ -6,6 +6,7 @@
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import { getCanvasActions } from './canvas-actions';
 	import CustomFields from './CustomFields.svelte';
+	import NodeMedia from './NodeMedia.svelte';
 	import { commitId, idKeydown } from './id-input';
 
 	/** @type {{ id: string, data: any, selected?: boolean }} */
@@ -21,17 +22,36 @@
 	const choices = $derived(data.choices ?? []);
 	/** Custom keys of the line itself. @type {Field[]} */
 	const fields = $derived(data.fields ?? []);
+	/** Images and sounds attached to the line. @type {import('$lib/story/model').MediaRef[]} */
+	const media = $derived(data.media ?? []);
 
 	/** Choices whose custom keys are shown. */
 	let expanded = $state(/** @type {string[]} */ ([]));
 	/** Whether the line's own custom keys are shown. */
 	let lineKeysOpen = $state(false);
+	/** Whether the attached images and sounds are shown. */
+	let mediaOpen = $state(false);
+	/** @type {NodeMedia | undefined} */
+	let mediaPanel = $state();
+
+	/** Files dropped anywhere on the line are attached to it. @param {DragEvent} event */
+	const hasFiles = (event) => event.dataTransfer?.types.includes('Files') ?? false;
+	/** @param {DragEvent} event */
+	async function dropFiles(event) {
+		if (!hasFiles(event)) return;
+		event.preventDefault();
+		const files = [...(event.dataTransfer?.files ?? [])];
+		mediaOpen = true;
+		await tick();
+		mediaPanel?.upload(files);
+	}
 
 	// Choice handles come and go with their rows (and move when keys are shown or added),
 	// so Svelte Flow has to re-measure them.
 	const handleKey = $derived(
 		JSON.stringify([
 			lineKeysOpen && fields.map((field) => [field.key, field.type === 'dropdown']),
+			mediaOpen && media.length,
 			choices.map((choice) => [
 				choice.id,
 				expanded.includes(choice.id) &&
@@ -89,6 +109,9 @@
 </script>
 
 <div
+	role="group"
+	ondragover={(event) => hasFiles(event) && event.preventDefault()}
+	ondrop={dropFiles}
 	class="group relative w-64 rounded-lg bg-white shadow-sm ring-1 transition-shadow hover:shadow-md {selected
 		? 'ring-2 ring-accent-500'
 		: 'ring-stone-300'}"
@@ -113,6 +136,20 @@
 		</select>
 		<span class="-ml-1 text-[10px] text-white/80" aria-hidden="true">▾</span>
 		<span class="flex-1"></span>
+		<button
+			type="button"
+			onclick={() => (mediaOpen = !mediaOpen)}
+			title={mediaOpen ? 'Hide images and sounds' : 'Images and sounds of this line'}
+			aria-label="Images and sounds of the line"
+			aria-expanded={mediaOpen}
+			class="nodrag flex shrink-0 items-center gap-0.5 rounded px-0.5 py-0.5 text-[10px] font-medium text-white hover:bg-black/15 {mediaOpen ||
+			media.length
+				? ''
+				: 'opacity-60'}"
+		>
+			<Icon name="paperclip" class="size-3.5" />
+			{#if media.length}{media.length}{/if}
+		</button>
 		<button
 			type="button"
 			onclick={() => (lineKeysOpen = !lineKeysOpen)}
@@ -157,6 +194,16 @@
 			<Handle type="source" position={Position.Right} />
 		{/if}
 	</div>
+
+	{#if mediaOpen}
+		<div class={lineKeysOpen || choices.length ? 'pb-1' : 'pb-4'}>
+			<NodeMedia
+				bind:this={mediaPanel}
+				{media}
+				onchange={(media) => updateNodeData(id, { media })}
+			/>
+		</div>
+	{/if}
 
 	{#if lineKeysOpen}
 		<div class={choices.length ? 'pb-2' : 'pb-4'}>

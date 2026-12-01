@@ -2,7 +2,7 @@
  * Story JSON format (see README):
  * { name, graphs: [{ id, name, sections: [{ meta: { id, position: "x,y", size: "w,h", type }, label,
  *   texts: [{ meta: { id, position: "x,y", parentId, type, options?, translatable? },
- *     data: { character, content, next: [ids],
+ *     data: { character, content, next: [ids], media?: [{ id, name, type }],
  *       choices: [{ id, text, next: id | "", meta?: { options?, translatable? }, ...custom }],
  *       ...custom } }] }] }],
  *   language?, localizations?: [{ language, sections }] }],
@@ -10,6 +10,8 @@
  * A graph's `localizations` are translated copies of its sections with the same structure and ids
  * (see localization.js); `language` is the language of the graph's own sections.
  * Preset: { id, name, default, fields: [{ key, type, value, options?, translatable? }] }
+ * `media` lists the images and sounds attached to a line, in order: `id` is the uploaded file of the
+ * project (see the API's `projects/<id>/media/`), `name` its file name and `type` its MIME type.
  * Unknown keys are preserved so engine-specific data survives a round trip; plain values among
  * them (on a choice, or in a line's `data`) are the custom keys the editor lets you edit.
  * `meta.options` maps a custom key to its dropdown options; `meta.translatable` lists the text
@@ -108,7 +110,7 @@ function toIdList(next) {
 /** Choice keys owned by Storyliner; every other plain value of a choice is a custom key. */
 export const CHOICE_KEYS = ['id', 'text', 'next', 'meta'];
 /** Keys of a line's `data` owned by Storyliner; every other plain value is a custom key. */
-export const LINE_KEYS = ['character', 'content', 'next', 'choices'];
+export const LINE_KEYS = ['character', 'content', 'next', 'choices', 'media'];
 
 /** What custom keys can be added to, with the story key of its presets. */
 export const FIELD_KINDS = {
@@ -335,20 +337,47 @@ export function normalizePresets(raw, reserved = CHOICE_KEYS) {
 }
 
 /**
- * Add the keys of a preset that a choice (node) does not have yet, with their default values.
+ * Replace the custom keys of a choice (node) with those of a preset. Keys the preset does not
+ * define are removed; a key it does define keeps its current value when the type matches,
+ * otherwise it gets the preset's default.
  * @param {Field[]} fields
  * @param {Preset | undefined} preset
  * @returns {Field[]}
  */
 export function applyPreset(fields, preset) {
-	const keys = new Set(fields.map((field) => field.key));
-	return [
-		...fields,
-		...(preset?.fields ?? [])
-			.filter((field) => !keys.has(field.key))
-			// JSON round-trip instead of structuredClone: preset fields may be Svelte $state proxies
-			.map((field) => JSON.parse(JSON.stringify(field)))
-	];
+	const current = new Map(fields.map((field) => [field.key, field]));
+	return (preset?.fields ?? []).map((field) => {
+		const existing = current.get(field.key);
+		// JSON round-trip instead of structuredClone: fields may be Svelte $state proxies
+		return JSON.parse(JSON.stringify(existing?.type === field.type ? existing : field));
+	});
+}
+
+/**
+ * An image or sound attached to a line.
+ * @typedef {{ id: string, name: string, type: string }} MediaRef
+ */
+
+/** @param {string} type - MIME type @returns {'audio' | 'image' | 'file'} */
+export const mediaKind = (type) =>
+	type.startsWith('audio/') ? 'audio' : type.startsWith('image/') ? 'image' : 'file';
+
+/**
+ * Attached media of a line: objects with an id, each file at most once.
+ * @param {unknown} raw
+ * @returns {MediaRef[]}
+ */
+export function normalizeMedia(raw) {
+	if (!Array.isArray(raw)) return [];
+	const ids = new Set();
+	return raw
+		.filter((item) => isObject(item) && item.id != null && item.id !== '')
+		.map((item) => ({
+			id: String(item.id),
+			name: typeof item.name === 'string' && item.name ? item.name : String(item.id),
+			type: typeof item.type === 'string' ? item.type : ''
+		}))
+		.filter((item) => !ids.has(item.id) && ids.add(item.id));
 }
 
 /**
@@ -403,7 +432,8 @@ function normalizeSections(raw) {
 			},
 			label: typeof section.label === 'string' ? section.label : 'Section',
 			texts: texts.map((text) => {
-				const data = isObject(text.data) ? text.data : {};
+				const { media: rawMedia, ...data } = isObject(text.data) ? text.data : {};
+				const media = normalizeMedia(rawMedia);
 				const [tx, ty] = parsePair(text.meta.position, [24, 56]);
 				return {
 					...text,
@@ -419,7 +449,9 @@ function normalizeSections(raw) {
 						character: data.character ? normalizeCharacter(data.character) : null,
 						content: typeof data.content === 'string' ? data.content : '',
 						next: toIdList(data.next),
-						choices: toChoices(data.choices, String(text.meta.id))
+						choices: toChoices(data.choices, String(text.meta.id)),
+						// Only lines with attachments carry the key.
+						...(media.length ? { media } : {})
 					}
 				};
 			})

@@ -145,6 +145,7 @@
 			data: {
 				character: character ? { ...character } : null,
 				content: '',
+				media: [],
 				fields: applyPreset([], editor.defaultPreset('node')),
 				choices: [],
 				raw: {},

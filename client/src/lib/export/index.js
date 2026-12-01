@@ -7,15 +7,17 @@ import { renderTwee } from './formats/twee';
 import { renderYarn } from './formats/yarn';
 
 /**
- * @typedef {{ story: any }} ExportInput
+ * @typedef {{ story: any, mediaPaths?: Map<string, string> }} ExportInput - `mediaPaths`: where
+ *   each attached file is put in the export (see media.js); computed from the story when missing
  * @typedef {{
  *   id: string,
  *   label: string,
  *   engines: string,
  *   extension: string,
  *   mime: string,
+ *   media?: boolean,
  *   render: (input: ExportInput) => string
- * }} ExportFormat
+ * }} ExportFormat - `media`: the format references attached files, which are exported with it
  */
 
 /** @param {(story: import('./graph').CompiledStory, input: ExportInput) => string} render */
@@ -86,6 +88,7 @@ export const EXPORT_FORMATS = [
 		engines: 'Any engine – Unity JsonUtility, Godot, custom code',
 		extension: 'json',
 		mime: 'application/json',
+		media: true,
 		render: compiled(renderFlatJson)
 	}
 ];
@@ -93,10 +96,15 @@ export const EXPORT_FORMATS = [
 /**
  * @param {string} formatId
  * @param {ExportInput} input
- * @returns {{ content: string, extension: string, mime: string }}
+ * @returns {{ content: string, extension: string, mime: string, media: boolean }}
  */
 export function exportStory(formatId, input) {
 	const format = EXPORT_FORMATS.find((f) => f.id === formatId);
 	if (!format) throw new Error(`Unknown export format: ${formatId}`);
-	return { content: format.render(input), extension: format.extension, mime: format.mime };
+	return {
+		content: format.render(input),
+		extension: format.extension,
+		mime: format.mime,
+		media: format.media === true
+	};
 }

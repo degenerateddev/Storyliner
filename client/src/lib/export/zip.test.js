@@ -17,4 +17,13 @@ describe('zip', () => {
 		expect(view.getUint32(end, true)).toBe(0x06054b50);
 		expect(view.getUint16(end + 10, true)).toBe(2);
 	});
+
+	it('stores binary files byte for byte', () => {
+		const bytes = new Uint8Array([0, 255, 1, 128]);
+		const zip = createZip([{ name: 'media/a.wav', content: bytes }]);
+		const view = new DataView(zip.buffer);
+		expect(view.getUint32(18, true)).toBe(4);
+		const nameLength = view.getUint16(26, true);
+		expect([...zip.slice(30 + nameLength, 34 + nameLength)]).toEqual([...bytes]);
+	});
 });

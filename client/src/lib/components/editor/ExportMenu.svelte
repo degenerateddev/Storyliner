@@ -2,7 +2,8 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import { EXPORT_FORMATS } from '$lib/export';
-	import { languageName, ORIGINAL, variantsOf } from '$lib/story/localization';
+	import { collectMedia } from '$lib/export/media';
+	import { languageName, ORIGINAL, sectionsOf, variantsOf } from '$lib/story/localization';
 	import { getEditor } from '$lib/story/store.svelte.js';
 
 	const editor = getEditor();
@@ -30,10 +31,23 @@
 	/** @type {HTMLDivElement | undefined} */
 	let root;
 
-	/** @param {() => void} action */
-	function choose(action) {
+	/** Images and sounds attached to lines of the open dialogue (exported with formats that use them). */
+	const mediaCount = $derived(
+		collectMedia(
+			(allLanguages && variants.length > 1 ? variants : [editor.activeLanguage]).map((language) =>
+				sectionsOf(editor.graph, language)
+			)
+		).length
+	);
+
+	/** @param {() => unknown} action */
+	async function choose(action) {
 		open = false;
-		action();
+		try {
+			await action();
+		} catch (error) {
+			alert(`Export failed: ${error instanceof Error ? error.message : error}`);
+		}
 	}
 
 	/** @param {MouseEvent} event */
@@ -93,6 +107,7 @@
 			{/if}
 			{#each EXPORT_FORMATS as format (format.id)}
 				{@const zipped = allLanguages && variants.length > 1 && format.id !== 'storyliner'}
+				{@const media = format.media ? mediaCount : 0}
 				<button
 					type="button"
 					role="menuitem"
@@ -104,7 +119,13 @@
 						<span class="block text-xs text-stone-500">{format.engines}</span>
 					</span>
 					<span class="font-mono text-xs text-stone-400">
-						{zipped ? `.zip (${variants.length} × .${format.extension})` : `.${format.extension}`}
+						{#if zipped || media}
+							.zip ({zipped ? `${variants.length} × ` : ''}.{format.extension}{media
+								? ` + ${media} file${media === 1 ? '' : 's'}`
+								: ''})
+						{:else}
+							.{format.extension}
+						{/if}
 					</span>
 				</button>
 			{/each}

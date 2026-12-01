@@ -1,4 +1,5 @@
 import { CHOICE_KEYS, splitFields } from '$lib/story/model';
+import { exportedMedia, mediaPaths } from '../media';
 
 /** @param {Record<string, any>} choice */
 const choiceFields = (choice) => splitFields(choice, CHOICE_KEYS).values;
@@ -67,9 +68,12 @@ export function renderCsv(story) {
  * Flat, engine-agnostic graph: a list of lines with ids, speaker and `next` ids.
  * Flat arrays and plain strings only, so it maps directly onto Unity's JsonUtility,
  * Godot's JSON, Unreal's JsonUtilities or a GameMaker struct.
+ * Lines with attached images or sounds list them in `media` (`path` relative to the JSON file).
  * @param {import('../graph').CompiledStory} story
+ * @param {import('../index').ExportInput} [input]
  */
-export function renderFlatJson(story) {
+export function renderFlatJson(story, input) {
+	const paths = input?.mediaPaths ?? mediaPaths(story.lines.flatMap((line) => line.media));
 	const graph = {
 		format: 'storyliner-graph',
 		version: 1,
@@ -86,6 +90,7 @@ export function renderFlatJson(story) {
 			speakerName: line.speaker?.name ?? '',
 			text: line.text,
 			next: line.next,
+			...(line.media.length ? { media: exportedMedia(line.media, paths) } : {}),
 			// Custom keys sit next to id/text/next, so they map onto extra fields of a choice struct.
 			choices: line.choices.map((choice) => ({
 				id: choice.id,

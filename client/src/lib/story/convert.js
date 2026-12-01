@@ -85,6 +85,8 @@ export function storyToFlow(graph, reserved = []) {
 			}
 
 			const line = splitFields(text.data, LINE_KEYS);
+			// Attached media is edited on the node, so it is not kept in `raw`.
+			const { media = [], ...rest } = line.rest;
 			nodes.push({
 				id: text.meta.id,
 				type: 'text',
@@ -93,6 +95,7 @@ export function storyToFlow(graph, reserved = []) {
 				data: {
 					character: text.data.character,
 					content: text.data.content,
+					media: [...media],
 					fields: toFields(line.values, text.meta.options, text.meta.translatable),
 					choices: choices.map((choice) => {
 						const { values, rest } = splitFields(choice, CHOICE_KEYS);
@@ -103,7 +106,7 @@ export function storyToFlow(graph, reserved = []) {
 							raw: rest
 						};
 					}),
-					raw: { ...text, data: line.rest }
+					raw: { ...text, data: rest }
 				}
 			});
 			for (const target of next) edges.push(makeEdge(text.meta.id, target));
@@ -172,6 +175,7 @@ export function flowToStory(nodes, edges, characters, info = {}) {
 			: null;
 
 		const line = fromFields(node.data.fields ?? []);
+		const media = node.data.media ?? [];
 
 		section.texts.push({
 			...raw,
@@ -192,6 +196,7 @@ export function flowToStory(nodes, edges, characters, info = {}) {
 				character,
 				content: node.data.content ?? '',
 				next: nextBySource.get(node.id) ?? [],
+				...(media.length ? { media: media.map((/** @type {any} */ m) => ({ ...m })) } : {}),
 				choices: (node.data.choices ?? []).map((/** @type {any} */ choice) => {
 					const { meta: oldMeta, ...rest } = choice.raw ?? {};
 					const own = fromFields(choice.fields ?? []);

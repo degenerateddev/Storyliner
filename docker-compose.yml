@@ -14,7 +14,8 @@ services:
       # Trust the reverse proxy (Coolify's Traefik/Caddy) for the public URL and HTTPS.
       - PROTOCOL_HEADER=x-forwarded-proto
       - HOST_HEADER=x-forwarded-host
-      - BODY_SIZE_LIMIT=10M
+      # Stories are JSON (10 MB on the API); attached images and sounds can be up to 50 MB.
+      - BODY_SIZE_LIMIT=60M
     # Published on the host so a reverse proxy (e.g. Nginx Proxy Manager) can forward to
     # <server-ip>:3010. Override with WEB_PORT if 3010 is taken.
     ports:

@@ -1,6 +1,6 @@
 /**
- * Minimal ZIP writer (files stored uncompressed): enough to hand out several exported text
- * files as one download without a dependency.
+ * Minimal ZIP writer (files stored uncompressed): enough to hand out several exported files
+ * (text, or the attached images and sounds) as one download without a dependency.
  */
 
 /** @type {Uint32Array | null} */
@@ -30,7 +30,7 @@ function dosTime(date) {
 }
 
 /**
- * @param {{ name: string, content: string }[]} files
+ * @param {{ name: string, content: string | Uint8Array }[]} files
  * @param {Date} [date]
  * @returns {Uint8Array} the ZIP archive
  */
@@ -45,7 +45,7 @@ export function createZip(files, date = new Date()) {
 
 	for (const file of files) {
 		const name = encoder.encode(file.name);
-		const data = encoder.encode(file.content);
+		const data = typeof file.content === 'string' ? encoder.encode(file.content) : file.content;
 		const crc = crc32(data);
 
 		const local = new DataView(new ArrayBuffer(30));

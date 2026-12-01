@@ -13,14 +13,14 @@ The repository contains a ready-to-use `docker-compose.yml`:
 | `web` | SvelteKit app (Node, port 3010) – the only public service, published on host port 3010 | yes |
 | `api` | Django REST API (gunicorn, port 9010), only reachable from `web` | no |
 
-Data (SQLite database and the generated Django secret key) is stored in the `storyliner-data` volume.
+Data (SQLite database, the generated Django secret key and the uploaded images and sounds in `media/`) is stored in the `storyliner-data` volume.
 Migrations run automatically when the API starts.
 
 **Coolify**
 1. *New resource → Docker Compose* (or *Public/Private Repository* with build pack *Docker Compose*), pointing at this repository and `docker-compose.yml`.
 2. Assign a domain to the `web` service (Coolify pre-fills one through `SERVICE_FQDN_WEB_3010`; it must point to port 3010).
-3. Deploy. Optional environment variables: `DJANGO_SECRET_KEY` (otherwise generated once and kept in the volume), `GUNICORN_WORKERS` (default 3).
-4. Back up the `storyliner-data` volume – it holds all users and stories.
+3. Deploy. Optional environment variables: `DJANGO_SECRET_KEY` (otherwise generated once and kept in the volume), `GUNICORN_WORKERS` (default 3), `MEDIA_MAX_SIZE` on `api` (largest attachment in bytes, default 50 MB; keep `BODY_SIZE_LIMIT` on `web` above it).
+4. Back up the `storyliner-data` volume – it holds all users, stories and attached files.
 
 **Locally**
 ```
@@ -57,6 +57,7 @@ npm run dev               # npm test runs the exporter tests
 - Drag from a line's right handle to another line to connect them, or onto empty space to create the follow-up line.
 - Click the **+** at the bottom of a line to add a **player choice**. Each choice has its own text, id and handle: drag from it to the line it leads to (or onto empty space to create that line). A choice without an arrow ends the dialogue. A line with choices continues only through them, so its plain right handle disappears (existing arrows move onto choices).
 - Click the **tag** button on a choice (or in a line's header) to give it **custom keys** – e.g. `condition: "strength >= 5"` to lock a choice behind a stat, or a `mood` on a line. Each key is text, a number, yes/no or a **dropdown** with its own options (click the pencil next to a dropdown to edit them, comma separated). Mark a text key as **translatable** (the language button next to it, also in presets) when it holds player-facing text, e.g. a quest objective: every localization keeps its own value for it when the structure is synced, just like the line text, and shows the original value as a hint. All other keys are structure and are copied by a sync.
+- Click the **paperclip** in a line's header to attach **images and sounds** to it (or drop files onto the line), e.g. the sounds of a cutscene. Files are uploaded to the story (up to 50 MB each); sounds can be played, images opened, and the order (in which a cutscene plays its sounds) changed with the arrow. Attachments are structure: a sync copies them into the other languages. The *Flat JSON graph* export lists them per line and comes as a ZIP with the files in `media/`.
 - **Presets** (toolbar) are named sets of custom keys with default values, for choices and for nodes (lines). Apply one from a key list; the preset marked *Default* is added to every new choice / node.
 - Every line and choice shows its **id** (generated as `L1`, `C1`, ...). Click an id to change it; ids must be unique across all dialogues, and arrows follow the rename.
 - Double-click a section title to rename it; select a section to resize it. Dragging a line into another section moves it there.
@@ -83,7 +84,7 @@ How the graph is translated (same for every script format):
 | Ren'Py script | `.rpy` | Ren'Py | Drop into `game/`; characters are `define`d with their editor color; story starts at `label start`. |
 | Twine (Twee 3) | `.twee` | Twine 2 (Library → Import), Tweego, Harlowe, SugarCube | One passage per block with links for jumps and choices. |
 | CSV table | `.csv` | Unreal DataTable, spreadsheets, localization tools | See row struct below; custom node keys become extra columns after `IsStart`. |
-| Flat JSON graph | `.json` | Any engine / custom code | `{ start, entries, characters, lines: [{ ...custom node keys, id, section, speakerId, speakerName, text, next, choices: [{ id, text, next, ...custom keys }] }] }` – flat arrays only, works with Unity's `JsonUtility`. |
+| Flat JSON graph | `.json` (`.zip` with `media/` when lines have attachments) | Any engine / custom code | `{ start, entries, characters, lines: [{ ...custom node keys, id, section, speakerId, speakerName, text, next, media?: [{ path, name, type }], choices: [{ id, text, next, ...custom keys }] }] }` – flat arrays only, works with Unity's `JsonUtility`. `media` lists the line's attached files in order: `path` relative to the JSON file (`media/door.ogg`), `type` is `audio` or `image`. |
 
 **Unreal DataTable (CSV):** create a row struct with these fields, then import the CSV as a DataTable using it:
 
@@ -117,7 +118,8 @@ struct FStorylinerLine : public FTableRowBase
 - A story has `graphs`: one `{ "id", "name", "sections" }` per dialogue. Files with top-level `sections` (older format) are read as a single dialogue.
 - A graph may also have `language` (the language of its own `sections`) and `localizations`: `[{ "language": "de", "sections": [...] }]`, translated copies that use the same section, line and choice ids.
 - `next` is always an array of line ids (empty for the last line) within the same dialogue.
-- `choices` (optional) is an array of `{ "id", "text", "next" }`, where `next` is a single line id or `""` (ends the dialogue). Line and choice ids share one namespace. Any other plain key (string, number, boolean) on a choice, or in a line's `data` besides `character`, `content`, `next` and `choices`, is a custom key.
+- `choices` (optional) is an array of `{ "id", "text", "next" }`, where `next` is a single line id or `""` (ends the dialogue). Line and choice ids share one namespace. Any other plain key (string, number, boolean) on a choice, or in a line's `data` besides `character`, `content`, `next`, `choices` and `media`, is a custom key.
+- `media` (optional) lists the images and sounds attached to a line, in order: `[{ "id", "name", "type" }]` – `id` is the file uploaded to the story (`/api/projects/<id>/media/<id>/`), `name` the file name and `type` its MIME type. The files are not part of the JSON backup; they stay with the story on the server.
 - A custom key with dropdown options lists them in `meta.options` of its choice or line: `"meta": { "options": { "mood": ["happy", "sad"] } }`. The key itself holds the selected value.
 - Translatable text keys are listed in `meta.translatable` of their choice or line: `"meta": { "translatable": ["objective"] }`. Engine exports write them like any other custom key, with the value of the exported language.
 - `choicePresets` and `nodePresets` (optional) are arrays of `{ "id", "name", "default", "fields": [{ "key", "type": "text" | "number" | "boolean" | "dropdown", "value", "options"?, "translatable"? }] }` (`translatable: true` only on text keys).

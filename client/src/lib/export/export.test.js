@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Compiler } from 'inkjs/compiler/Compiler';
 import { compileStory } from './graph';
 import { EXPORT_FORMATS, exportStory } from './index';
+import { collectMedia, mediaPaths } from './media';
 
 const ann = { id: 'c-ann', name: 'Ann', meta: '' };
 const bob = { id: 'c-bob', name: 'Bob', meta: '' };
@@ -321,5 +322,65 @@ describe('explicit choices', () => {
 		});
 		expect(compiled.lines.map((line) => line.id)).toContain('X1');
 		expect(compiled.lines.length).toBeGreaterThan(1);
+	});
+});
+
+describe('attached media', () => {
+	const sound = (/** @type {string} */ id, /** @type {string} */ name) => ({
+		id,
+		name,
+		type: 'audio/ogg'
+	});
+	const withMedia = {
+		name: 'Media',
+		sections: [
+			{
+				meta: { id: 'S1', type: 'section', position: '0,0', size: '640,400' },
+				label: 'Cutscene',
+				texts: [
+					{
+						meta: { id: 'L1', type: 'text', parentId: 'S1', position: '0,0' },
+						data: {
+							character: null,
+							content: 'Later that night…',
+							next: ['L2'],
+							type: 'cutscene',
+							media: [
+								sound('a', 'door.ogg'),
+								sound('b', 'Door.ogg'),
+								{ id: 'c', name: 'bg/night?.png', type: 'image/png' }
+							]
+						}
+					},
+					{
+						meta: { id: 'L2', type: 'text', parentId: 'S1', position: '300,0' },
+						data: { character: null, content: 'Hello.', next: [] }
+					}
+				]
+			}
+		]
+	};
+
+	it('gives every file a unique path in the media folder', () => {
+		const files = collectMedia([withMedia.sections]);
+		expect([...mediaPaths(files).values()]).toEqual([
+			'media/door.ogg',
+			'media/Door-2.ogg',
+			'media/bg_night_.png'
+		]);
+	});
+
+	it('lists the files of a line in the flat JSON graph, in order', () => {
+		const graph = JSON.parse(exportStory('graph-json', { story: withMedia }).content);
+		const [cutscene, plain] = graph.lines;
+		expect(cutscene.type).toBe('cutscene');
+		expect(cutscene.media).toEqual([
+			{ path: 'media/door.ogg', name: 'door.ogg', type: 'audio' },
+			{ path: 'media/Door-2.ogg', name: 'Door.ogg', type: 'audio' },
+			{ path: 'media/bg_night_.png', name: 'bg/night?.png', type: 'image' }
+		]);
+		expect(plain).not.toHaveProperty('media');
+		expect(exportStory('graph-json', { story: withMedia }).media).toBe(true);
+		expect(exportStory('yarn', { story: withMedia }).media).toBe(false);
 	});
 });

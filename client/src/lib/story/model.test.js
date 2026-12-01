@@ -268,18 +268,29 @@ describe('presets', () => {
 		expect(presets[1].fields).toEqual([{ key: 'effect', type: 'text', value: '' }]);
 	});
 
-	it('adds only missing keys when applied', () => {
+	it('replace the previous keys when applied, keeping values of shared keys', () => {
 		const [preset] = normalizePresets([
 			{
 				fields: [
 					{ key: 'stat', value: 'str' },
-					{ key: 'min', type: 'number', value: 5 }
+					{ key: 'min', type: 'number', value: 5 },
+					{ key: 'max', type: 'number', value: 9 }
 				]
 			}
 		]);
-		expect(applyPreset([{ key: 'stat', type: 'text', value: 'dex' }], preset)).toEqual([
+		expect(
+			applyPreset(
+				[
+					{ key: 'old', type: 'text', value: 'gone' },
+					{ key: 'stat', type: 'text', value: 'dex' },
+					{ key: 'max', type: 'text', value: 'high' }
+				],
+				preset
+			)
+		).toEqual([
 			{ key: 'stat', type: 'text', value: 'dex' },
-			{ key: 'min', type: 'number', value: 5 }
+			{ key: 'min', type: 'number', value: 5 },
+			{ key: 'max', type: 'number', value: 9 }
 		]);
 	});
 
@@ -327,5 +338,33 @@ describe('dialogue graphs', () => {
 			]
 		});
 		expect(graphs[0].sections[0].texts[0].data.next).toEqual([]);
+	});
+});
+
+describe('attached media', () => {
+	const door = { id: 'm1', name: 'door.wav', type: 'audio/wav' };
+	const portrait = { id: 'm2', name: 'portrait.png', type: 'image/png' };
+
+	it('keeps valid references once each, and leaves lines without media alone', () => {
+		const normalized = story([
+			text('A', [], [], { media: [door, { name: 'no id' }, door, { id: 7 }] }),
+			text('B', [], [], { media: [] })
+		]);
+		const [a, b] = normalized.graphs[0].sections[0].texts;
+		expect(a.data.media).toEqual([door, { id: '7', name: '7', type: '' }]);
+		expect(b.data).not.toHaveProperty('media');
+	});
+
+	it('round-trips through the canvas in order, and is never a custom key', () => {
+		const original = story([text('A', [], [], { media: [door, portrait], mood: 'calm' })]);
+		const { nodes, edges } = storyToFlow(graphOf(original));
+		expect(nodes[1].data.media).toEqual([door, portrait]);
+		expect(nodes[1].data.fields.map((/** @type {any} */ f) => f.key)).toEqual(['mood']);
+		expect(nodes[1].data.raw.data).not.toHaveProperty('media');
+
+		nodes[1].data.media = [portrait, door];
+		expect(flowToStory(nodes, edges, []).sections[0].texts[0].data.media).toEqual([portrait, door]);
+		nodes[1].data.media = [];
+		expect(flowToStory(nodes, edges, []).sections[0].texts[0].data).not.toHaveProperty('media');
 	});
 });

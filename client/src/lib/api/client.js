@@ -35,5 +35,24 @@ export const api = {
 		request(`${project(projectId)}/characters`, 'POST', character),
 	/** @param {string | number} projectId @param {string} id */
 	deleteCharacter: (projectId, id) =>
-		request(`${project(projectId)}/characters/${encodeURIComponent(id)}`, 'DELETE')
+		request(`${project(projectId)}/characters/${encodeURIComponent(id)}`, 'DELETE'),
+	/** URL of an uploaded file. @param {string | number} projectId @param {string} id */
+	mediaUrl: (projectId, id) => `${project(projectId)}/media/${encodeURIComponent(id)}`,
+	/**
+	 * Upload an image or sound as multipart `file`; resolves with `{ id, name, type, size }` in `data`.
+	 * @param {string | number} projectId
+	 * @param {File} file
+	 * @returns {Promise<{ ok: boolean, status: number, data: any }>}
+	 */
+	async uploadMedia(projectId, file) {
+		const body = new FormData();
+		body.append('file', file);
+		try {
+			const response = await fetch(`${project(projectId)}/media`, { method: 'POST', body });
+			const data = await response.json().catch(() => null);
+			return { ok: response.ok, status: response.status, data };
+		} catch {
+			return { ok: false, status: 0, data: null };
+		}
+	}
 };

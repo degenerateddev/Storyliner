@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import DEFAULT_PROJECT_NAME, Character, Project
+from .models import DEFAULT_PROJECT_NAME, Character, MediaFile, Project
 
 
 def empty_story(name):
@@ -63,3 +63,14 @@ class CharacterSerializer(serializers.ModelSerializer):
         fields = ("_id", "name", "meta")
         # Uniqueness per project is handled by the upsert in CharacterViewSet.create.
         validators = []
+
+
+class MediaFileSerializer(serializers.ModelSerializer):
+    """What a line stores to reference the file: `{ id, name, type }` (`type` is the MIME type)."""
+
+    type = serializers.CharField(source="content_type", read_only=True)
+
+    class Meta:
+        model = MediaFile
+        fields = ("id", "name", "type", "size", "created_at")
+        read_only_fields = fields

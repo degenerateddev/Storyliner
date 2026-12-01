@@ -3,6 +3,7 @@ import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { api } from '$lib/api/client';
 import { exportStory } from '$lib/export';
+import { collectMedia, mediaPaths } from '$lib/export/media';
 import { createZip } from '$lib/export/zip';
 import {
 	emptyGraph,
@@ -419,11 +420,13 @@ export class EditorStore {
 	/**
 	 * The Storyliner JSON backup holds every graph with all its localizations; the engine formats
 	 * export the graph on the canvas, in the language on the canvas or (`allLanguages`) once per
-	 * version of the graph, bundled in a ZIP.
+	 * version of the graph, bundled in a ZIP. Formats that reference attached images and sounds
+	 * (Flat JSON graph) are exported as a ZIP with the files in `media/` whenever lines have some.
+	 * Rejects when an attached file cannot be downloaded.
 	 * @param {string} formatId - see EXPORT_FORMATS
 	 * @param {{ allLanguages?: boolean }} [options]
 	 */
-	exportAs(formatId, { allLanguages = false } = {}) {
+	async exportAs(formatId, { allLanguages = false } = {}) {
 		// Twine needs a stable story id; it is stored with the story so re-exports keep it.
 		if (formatId === 'twee' && !this.info.ifid) this.info.ifid = newId().toUpperCase();
 		const info = $state.snapshot(this.info);
@@ -440,6 +443,9 @@ export class EditorStore {
 				? slug(this.info.name)
 				: `${slug(this.info.name)}-${slug(this.graph.name)}`;
 		const variants = variantsOf(this.graph);
+		const languages = allLanguages && variants.length > 1 ? variants : [this.activeLanguage];
+		const media = collectMedia(languages.map((language) => sectionsOf(this.graph, language)));
+		const paths = mediaPaths(media);
 		/** @param {string} language */
 		const render = (language) => {
 			// Engine formats get one version as a plain graph.
@@ -450,22 +456,71 @@ export class EditorStore {
 				sections: sectionsOf(this.graph, language),
 				...(code ? { language: code } : {})
 			};
-			return { code, ...exportStory(formatId, { story: { ...info, graphs: [view] } }) };
+			const story = { ...info, graphs: [view] };
+			return { code, ...exportStory(formatId, { story, mediaPaths: paths }) };
 		};
 
-		if (!allLanguages || variants.length < 2) {
-			const language = this.activeLanguage;
-			const { content, extension, mime } = render(language);
-			const suffix = language === ORIGINAL ? '' : `.${language}`;
-			download(`${base}${suffix}.${extension}`, content, mime);
+		const single = languages.length === 1;
+		/** @param {string} language */
+		const suffix = (language) => (language === ORIGINAL ? '' : `.${language}`);
+		const rendered = languages.map(render);
+		const withMedia = rendered[0].media && media.length > 0;
+		if (single && !withMedia) {
+			const [{ content, extension, mime }] = rendered;
+			download(`${base}${suffix(languages[0])}.${extension}`, content, mime);
 			return;
 		}
 
-		const files = variants.map((language) => {
-			const { code, content, extension } = render(language);
-			return { name: `${base}.${code || 'original'}.${extension}`, content };
-		});
-		download(`${base}.languages.zip`, createZip(files), 'application/zip');
+		/** @type {{ name: string, content: string | Uint8Array }[]} */
+		const files = rendered.map(({ code, content, extension }, index) => ({
+			name: single
+				? `${base}${suffix(languages[index])}.${extension}`
+				: `${base}.${code || 'original'}.${extension}`,
+			content
+		}));
+		if (withMedia) {
+			const contents = await Promise.all(media.map((file) => this.mediaContent(file)));
+			media.forEach((file, index) =>
+				files.push({ name: /** @type {string} */ (paths.get(file.id)), content: contents[index] })
+			);
+		}
+		download(`${base}${single ? '' : '.languages'}.zip`, createZip(files), 'application/zip');
+	}
+
+	/**
+	 * URL of an uploaded image or sound of this project.
+	 * @param {string} mediaId
+	 */
+	mediaUrl(mediaId) {
+		return api.mediaUrl(this.projectId, mediaId);
+	}
+
+	/**
+	 * Upload an image or sound; resolves with the reference to attach to a line.
+	 * @param {File} file
+	 * @returns {Promise<import('./model').MediaRef>}
+	 */
+	async uploadMedia(file) {
+		const result = await api.uploadMedia(this.projectId, file);
+		if (!result.ok) {
+			throw new Error(
+				result.data?.error ??
+					(result.status === 0
+						? 'The server cannot be reached.'
+						: result.status === 413
+							? 'The file is too large.'
+							: `Upload failed (${result.status}).`)
+			);
+		}
+		const { id, name, type } = result.data;
+		return { id, name, type };
+	}
+
+	/** @param {import('./model').MediaRef} file */
+	async mediaContent(file) {
+		const response = await fetch(this.mediaUrl(file.id)).catch(() => null);
+		if (!response?.ok) throw new Error(`"${file.name}" could not be downloaded for the export.`);
+		return new Uint8Array(await response.arrayBuffer());
 	}
 
 	exportCharacters() {

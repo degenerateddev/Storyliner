@@ -61,19 +61,20 @@ async function refreshAccessToken(event) {
 
 /**
  * Authenticated request to the Django API. Refreshes the access token once on 401.
+ * `body` is sent as JSON; `raw` is sent as is with `contentType` (e.g. a multipart upload).
  * @param {BackendEvent} event
  * @param {string} path
- * @param {{ method?: string, body?: unknown }} [options]
+ * @param {{ method?: string, body?: unknown, raw?: ArrayBuffer, contentType?: string }} [options]
  */
-export async function backendFetch(event, path, { method = 'GET', body } = {}) {
+export async function backendFetch(event, path, { method = 'GET', body, raw, contentType } = {}) {
 	const send = () =>
 		event.fetch(apiUrl() + path, {
 			method,
 			headers: {
-				'Content-Type': 'application/json',
+				'Content-Type': raw === undefined ? 'application/json' : (contentType ?? ''),
 				Authorization: 'Bearer ' + (event.cookies.get('access') ?? '')
 			},
-			body: body === undefined ? undefined : JSON.stringify(body)
+			body: raw ?? (body === undefined ? undefined : JSON.stringify(body))
 		});
 
 	let response = await send();

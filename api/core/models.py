@@ -1,5 +1,10 @@
+import uuid
+from pathlib import Path
+
 from django.conf import settings
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 
 DEFAULT_PROJECT_NAME = "Untitled story"
 
@@ -36,3 +41,33 @@ class Character(models.Model):
 
     def __str__(self):
         return self.name
+
+
+def media_path(media, filename):
+    # The original name is kept in `name`; on disk the file only needs to be unique.
+    suffix = Path(filename).suffix.lower()[:16]
+    return f"projects/{media.project_id}/{media.id}{suffix}"
+
+
+class MediaFile(models.Model):
+    """An image or sound uploaded to a project and attached to lines of its dialogues."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="media")
+    file = models.FileField(upload_to=media_path)
+    name = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=100)
+    size = models.PositiveBigIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return self.name
+
+
+@receiver(post_delete, sender=MediaFile)
+def delete_media_file(sender, instance, **kwargs):
+    """Also runs when a project (and with it its media) is deleted."""
+    instance.file.delete(save=False)

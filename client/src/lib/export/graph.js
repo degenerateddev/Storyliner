@@ -11,6 +11,7 @@ import { identifier, optionLabel, uniqueNamer } from './text';
  *   next: string[],
  *   choices: { id: string, text: string, next: string }[],
  *   fields: Record<string, import('$lib/story/model').FieldValue>,
+ *   media: import('$lib/story/model').MediaRef[],
  *   position: { x: number, y: number }
  * }} Line
  * @typedef {{
@@ -69,6 +70,7 @@ export function compileStory(rawStory) {
 				next: text.data.next,
 				choices: text.data.choices,
 				fields: splitFields(text.data, LINE_KEYS).values,
+				media: text.data.media ?? [],
 				position: { x: sx + at[0], y: sy + at[1] }
 			});
 		}
